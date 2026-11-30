@@ -4,6 +4,7 @@
  * Four-step reservation request flow based on the approved Figma frames.
  */
 
+$payment_checkout = echelon_payments_enabled();
 $vehicles = get_posts([
     'post_type' => 'fleet_vehicle', 'post_status' => 'publish', 'posts_per_page' => -1,
     'orderby' => ['menu_order' => 'ASC', 'date' => 'DESC'],
@@ -38,6 +39,9 @@ $minimum_self_drive_hours = (int) $reservation_settings['minimum_self_drive_hour
 $minimum_driver_age = (int) $reservation_settings['minimum_driver_age'];
 $maximum_upload_mb = (int) $reservation_settings['maximum_upload_mb'];
 $errors = [
+    'security_deposit' => __('The selected car’s security deposit is not configured. Please contact our concierge before booking self-drive.', 'echelon'),
+    'price_changed' => __('The price changed while you were completing the form. Please review the current total and submit again.', 'echelon'),
+    'payment_unavailable' => __('Checkout is temporarily unavailable. Please try again later or contact our concierge.', 'echelon'),
     'session' => __('Your session expired. Please submit the form again.', 'echelon'),
     'invalid' => __('We could not validate this request.', 'echelon'),
     'vehicle' => __('Please select an available vehicle.', 'echelon'),
@@ -66,7 +70,7 @@ $errors = [
 
 get_header();
 ?>
-<div id="reservation-main" class="reservation" data-reservation-flow data-initial-step="1" data-minimum-chauffeur-hours="<?php echo esc_attr($minimum_chauffeur_hours); ?>" data-minimum-self-drive-hours="<?php echo esc_attr($minimum_self_drive_hours); ?>" data-minimum-driver-age="<?php echo esc_attr($minimum_driver_age); ?>" data-maximum-upload-mb="<?php echo esc_attr($maximum_upload_mb); ?>">
+<div id="reservation-main" class="reservation" data-reservation-flow data-payment-checkout="<?php echo $payment_checkout ? '1' : '0'; ?>" data-initial-step="1" data-minimum-chauffeur-hours="<?php echo esc_attr($minimum_chauffeur_hours); ?>" data-minimum-self-drive-hours="<?php echo esc_attr($minimum_self_drive_hours); ?>" data-minimum-driver-age="<?php echo esc_attr($minimum_driver_age); ?>" data-maximum-upload-mb="<?php echo esc_attr($maximum_upload_mb); ?>">
     <div class="reservation__shell">
         <?php if ($received) : ?>
             <section class="reservation-success" aria-labelledby="reservation-success-title">
@@ -82,13 +86,14 @@ get_header();
             <header class="reservation__intro">
                 <p class="reservation__eyebrow"><?php esc_html_e('The Collection', 'echelon'); ?></p>
                 <h1><?php esc_html_e('Reserve Your', 'echelon'); ?> <span><?php esc_html_e('Drive.', 'echelon'); ?></span></h1>
-                <p><?php esc_html_e('Four quiet steps. A concierge will personally confirm every detail within the hour.', 'echelon'); ?></p>
+                <p><?php echo esc_html($payment_checkout ? __('Four simple steps. Secure payment confirms your booking.', 'echelon') : __('Four quiet steps. A concierge will personally confirm every detail within the hour.', 'echelon')); ?></p>
             </header>
 
             <?php if ($error_code && isset($errors[$error_code])) : ?><div class="reservation__alert" role="alert"><?php echo esc_html($errors[$error_code]); ?></div><?php endif; ?>
 
             <form class="reservation__form" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post" enctype="multipart/form-data" novalidate>
                 <input type="hidden" name="action" value="echelon_submit_reservation">
+                <?php if ($payment_checkout) : ?><input type="hidden" name="echelon_quote_minor" value=""><input type="hidden" name="echelon_rental_minor" value=""><input type="hidden" name="echelon_deposit_minor" value=""><?php endif; ?>
                 <input type="hidden" name="billing_type" value="">
                 <input type="hidden" name="hours_required" value="">
                 <input type="hidden" name="submission_token" value="<?php echo esc_attr(wp_generate_uuid4()); ?>">
@@ -114,6 +119,10 @@ get_header();
                                     $gallery = echelon_vehicle_gallery($id);
                                     $cover = $gallery[0] ?? get_post_thumbnail_id($id);
                                     $price = (float) echelon_field('price_per_hour', $id, 0);
+                                    $deposit_minor = '';
+                                    if ($payment_checkout) {
+                                        try { $deposit_minor = echelon_payments_vehicle_deposit($id); } catch (RuntimeException $e) { /* No invented deposit for existing vehicles. */ }
+                                    }
                                     $daily_price = (float) echelon_field('daily_rental_price', $id, 0);
                                     $self_drive_smoking_enabled = echelon_vehicle_self_drive_smoking_enabled($id);
                                     $smoking_option_price = max(0, (float) echelon_field('smoking_option_price', $id, 450));
@@ -124,7 +133,7 @@ get_header();
                                     ?>
                                     <label class="reservation-vehicle<?php echo $selected ? ' is-selected' : ''; ?>" data-vehicle-card data-chauffeur-available="<?php echo echelon_vehicle_supports_service($id, 'chauffeur') ? '1' : '0'; ?>" data-self-drive-available="<?php echo echelon_vehicle_supports_service($id, 'self_drive') ? '1' : '0'; ?>">
                                         <input type="radio" name="vehicle_id" value="<?php echo esc_attr($id); ?>" <?php checked($selected); ?> required
-                                            data-vehicle-name="<?php echo esc_attr(get_the_title($id)); ?>" data-vehicle-price="<?php echo esc_attr($price); ?>" data-vehicle-daily-price="<?php echo esc_attr($daily_price); ?>" data-vehicle-self-drive-smoking-enabled="<?php echo $self_drive_smoking_enabled ? '1' : '0'; ?>" data-vehicle-smoking-price="<?php echo esc_attr($smoking_option_price); ?>" data-vehicle-chauffeur-smoking-enabled="<?php echo $chauffeur_smoking_enabled ? '1' : '0'; ?>" data-vehicle-chauffeur-smoking-price="<?php echo esc_attr($chauffeur_smoking_price); ?>" data-vehicle-minimum-hours="<?php echo esc_attr($minimum_hours); ?>" data-vehicle-image="<?php echo esc_url(wp_get_attachment_image_url(is_array($cover) ? ($cover['ID'] ?? 0) : $cover, 'vehicle-card') ?: ''); ?>">
+                                            data-vehicle-deposit-minor="<?php echo esc_attr($deposit_minor); ?>" data-vehicle-name="<?php echo esc_attr(get_the_title($id)); ?>" data-vehicle-price="<?php echo esc_attr($price); ?>" data-vehicle-daily-price="<?php echo esc_attr($daily_price); ?>" data-vehicle-self-drive-smoking-enabled="<?php echo $self_drive_smoking_enabled ? '1' : '0'; ?>" data-vehicle-smoking-price="<?php echo esc_attr($smoking_option_price); ?>" data-vehicle-chauffeur-smoking-enabled="<?php echo $chauffeur_smoking_enabled ? '1' : '0'; ?>" data-vehicle-chauffeur-smoking-price="<?php echo esc_attr($chauffeur_smoking_price); ?>" data-vehicle-minimum-hours="<?php echo esc_attr($minimum_hours); ?>" data-vehicle-image="<?php echo esc_url(wp_get_attachment_image_url(is_array($cover) ? ($cover['ID'] ?? 0) : $cover, 'vehicle-card') ?: ''); ?>">
                                         <div class="reservation-vehicle__media"><?php echelon_media($cover, 'vehicle-card'); ?><span class="reservation-vehicle__check">✓</span></div>
                                         <div class="reservation-vehicle__body">
                                             <div class="reservation-vehicle__top"><h3><?php echo esc_html(get_the_title($id)); ?></h3><?php if ($price > 0 || $daily_price > 0) : ?><span><?php if ($price > 0) : ?><span data-service-price="chauffeur"><?php echo esc_html(echelon_price($price)); ?><em>/<?php esc_html_e('hour', 'echelon'); ?></em></span><?php endif; ?><?php if ($daily_price > 0) : ?><small data-service-price="self_drive"><?php echo esc_html(echelon_price($daily_price)); ?>/<?php esc_html_e('day', 'echelon'); ?></small><?php endif; ?></span><?php endif; ?></div>
@@ -183,10 +192,26 @@ get_header();
                         <section class="reservation-step" data-step="4" aria-labelledby="step-4-title" hidden>
                             <button class="reservation-step__back" type="button" data-reservation-back><?php echo esc_html__('← Back', 'echelon'); ?></button>
                             <div class="reservation-step__heading"><p><?php esc_html_e('Step 04 / Review', 'echelon'); ?></p><h2 id="step-4-title"><?php esc_html_e('Review & Confirm', 'echelon'); ?></h2></div>
+                            <?php if ($payment_checkout) : ?>
+                                <div class="reservation-payment-choice" data-service-field="self_drive" hidden>
+                                    <label class="reservation-terms"><input type="checkbox" name="pay_full_rental" value="1" disabled aria-describedby="payment-choice-note"><span><?php esc_html_e('Pay the full rental amount now, plus the refundable security deposit.', 'echelon'); ?></span></label>
+                                    <p id="payment-choice-note"><?php esc_html_e('By default, only the refundable security deposit is charged to confirm your booking. The rental balance remains payable separately.', 'echelon'); ?></p>
+                                </div>
+                            <?php endif; ?>
                             <div class="reservation-review" data-reservation-review></div>
+                            <?php if ($payment_checkout) : ?><p class="reservation-payment-message" data-payment-review-message aria-live="polite"></p><?php endif; ?>
                             <label class="reservation-terms"><input type="checkbox" name="terms_accepted" value="1" required><span data-reservation-terms><?php esc_html_e('I agree to the applicable rental terms and policies.', 'echelon'); ?></span></label>
-                            <button class="btn btn--primary btn--block" type="submit"><?php esc_html_e('Confirm Reservation', 'echelon'); ?> <?php echelon_icon('arrow-right'); ?></button>
-                            <p class="reservation-review__note"><?php esc_html_e('A concierge will contact you within 1 hour to finalize details.', 'echelon'); ?></p>
+                            <?php if ($payment_checkout) : ?>
+                                <ul class="reservation-payment-methods" aria-label="<?php esc_attr_e('Payment methods on Stripe', 'echelon'); ?>">
+                                    <li><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3" stroke="currentColor" stroke-width="1.5"/><path d="M2 9h20M6 15h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span><?php esc_html_e('Cards', 'echelon'); ?></span></li>
+                                    <li><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3" stroke="currentColor" stroke-width="1.5"/><path d="M10 5h4M11 19h2M10 12l1.5 1.5L15 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span><?php esc_html_e('Apple Pay', 'echelon'); ?></span></li>
+                                    <li><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3" stroke="currentColor" stroke-width="1.5"/><path d="M6 5V3h11v2M16 11h5v5h-5a2.5 2.5 0 0 1 0-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="17" cy="13.5" r=".8" fill="currentColor"/></svg><span><?php esc_html_e('Google Pay', 'echelon'); ?></span></li>
+                                </ul>
+                                <p class="reservation-review__note"><?php esc_html_e('Wallet availability depends on your device and browser. Secure payment on Stripe confirms your booking.', 'echelon'); ?></p>
+                            <?php endif; ?>
+                            <button class="btn btn--primary btn--block" type="submit" data-loading-label="<?php esc_attr_e('Opening secure checkout…', 'echelon'); ?>"><?php echo esc_html($payment_checkout ? __('Pay', 'echelon') : __('Confirm Reservation', 'echelon')); ?> <?php echelon_icon('arrow-right'); ?></button>
+                            <?php if ($payment_checkout) : ?><p class="reservation-review__note" data-payment-submit-status role="status" hidden><?php esc_html_e('Preparing your booking and opening Stripe. Please keep this page open.', 'echelon'); ?></p><?php endif; ?>
+                            <p class="reservation-review__note"><?php echo esc_html($payment_checkout ? __('You will select your payment method and pay securely on Stripe.', 'echelon') : __('A concierge will contact you within 1 hour to finalize details.', 'echelon')); ?></p>
                         </section>
 
                         <div class="reservation-actions">
@@ -199,9 +224,10 @@ get_header();
                         <div class="reservation-summary__media"><img src="" alt="" data-summary-image></div>
                         <h2 data-summary-vehicle></h2><p class="reservation-summary__accent"><?php esc_html_e('Selected Vehicle', 'echelon'); ?></p>
                         <dl><div><dt><?php esc_html_e('Service', 'echelon'); ?></dt><dd data-summary-service>—</dd></div><div><dt><?php esc_html_e('Schedule', 'echelon'); ?></dt><dd data-summary-dates>—</dd></div><div><dt data-summary-duration-label><?php esc_html_e('Duration', 'echelon'); ?></dt><dd data-summary-hours>—</dd></div><div><dt><?php esc_html_e('Pick-up', 'echelon'); ?></dt><dd data-summary-pickup>—</dd></div><div><dt><?php esc_html_e('Return', 'echelon'); ?></dt><dd data-summary-return>—</dd></div><div data-summary-addons-row hidden><dt><?php esc_html_e('Options', 'echelon'); ?></dt><dd data-summary-addons>—</dd></div></dl>
-                        <div class="reservation-summary__total"><span><?php esc_html_e('Estimated Total', 'echelon'); ?></span><strong data-summary-total>—</strong></div>
+                        <?php if ($payment_checkout) : ?><div class="reservation-payment-breakdown" data-payment-breakdown aria-live="polite"></div><p class="reservation-payment-message" data-payment-message></p><?php endif; ?>
+                        <div class="reservation-summary__total"><span><?php echo esc_html($payment_checkout ? __('Due Now', 'echelon') : __('Estimated Total', 'echelon')); ?></span><strong data-summary-total>—</strong></div>
                         <ul><li><?php echelon_icon('phone'); ?><?php esc_html_e('24/7 Concierge Support', 'echelon'); ?></li><li><?php echelon_icon('shield-check'); ?><?php esc_html_e('Fully Insured Fleet', 'echelon'); ?></li><li><?php echelon_icon('truck'); ?><?php esc_html_e('White-Glove Delivery', 'echelon'); ?></li></ul>
-                        <div class="reservation-summary__faq"><p><?php esc_html_e('Common Questions', 'echelon'); ?></p><details open><summary><?php esc_html_e("What's included?", 'echelon'); ?></summary><span><?php esc_html_e('Every reservation includes comprehensive insurance, roadside assistance, 24/7 concierge support, and white-glove delivery within 60 miles of our garage.', 'echelon'); ?></span></details><details><summary><?php esc_html_e('Can I cancel?', 'echelon'); ?></summary><span><?php esc_html_e('Your concierge will explain the cancellation terms before confirmation.', 'echelon'); ?></span></details><details><summary><?php esc_html_e('Do you deliver to airports?', 'echelon'); ?></summary><span><?php esc_html_e('Airport delivery is available in supported service zones.', 'echelon'); ?></span></details></div>
+                        <div class="reservation-summary__faq"><p><?php esc_html_e('Common Questions', 'echelon'); ?></p><details open><summary><?php esc_html_e("What's included?", 'echelon'); ?></summary><span><?php esc_html_e('Every reservation includes comprehensive insurance, roadside assistance, 24/7 concierge support, and white-glove delivery within 60 miles of our garage.', 'echelon'); ?></span></details><details><summary><?php esc_html_e('Can I cancel?', 'echelon'); ?></summary><span><?php echo esc_html($payment_checkout ? __('Please review the rental cancellation terms before paying. Contact our concierge for cancellation requests.', 'echelon') : __('Your concierge will explain the cancellation terms before confirmation.', 'echelon')); ?></span></details><details><summary><?php esc_html_e('Do you deliver to airports?', 'echelon'); ?></summary><span><?php esc_html_e('Airport delivery is available in supported service zones.', 'echelon'); ?></span></details></div>
                     </aside>
                 </div>
             </form>

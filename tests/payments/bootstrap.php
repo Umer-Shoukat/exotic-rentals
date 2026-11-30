@@ -1,0 +1,30 @@
+<?php
+/** Isolated WordPress/MySQL test installation. Never load the user's wp-config.php. */
+$root = dirname(__DIR__, 5) . '/';
+$socket = getenv('ECHELON_TEST_MYSQL_SOCKET');
+if (!$socket || strpos($socket, '/tmp/echelon-payment-tests') !== 0) throw new RuntimeException('Provide isolated ECHELON_TEST_MYSQL_SOCKET.');
+$db = new mysqli('localhost', 'root', '', '', 0, $socket);
+$db->query('CREATE DATABASE IF NOT EXISTS echelon_payments_tests');
+define('DB_NAME', 'echelon_payments_tests');
+define('DB_USER', 'root'); define('DB_PASSWORD', ''); define('DB_HOST', 'localhost:' . $socket);
+define('DB_CHARSET', 'utf8mb4'); define('DB_COLLATE', '');
+define('AUTH_KEY', 'isolated-payment-test-key'); define('SECURE_AUTH_KEY', 'isolated-secure');
+define('LOGGED_IN_KEY', 'isolated-login'); define('NONCE_KEY', 'isolated-nonce');
+define('AUTH_SALT', 'isolated-auth-salt'); define('SECURE_AUTH_SALT', 'isolated-secure-salt');
+define('LOGGED_IN_SALT', 'isolated-login-salt'); define('NONCE_SALT', 'isolated-nonce-salt');
+ini_set('log_errors', '1'); ini_set('error_log', '/tmp/echelon-payment-tests-errors.log');
+define('WP_DEBUG_LOG', '/tmp/echelon-payment-tests-errors.log');
+define('WP_DEBUG', true); define('WP_DEBUG_DISPLAY', false); define('DISABLE_WP_CRON', true);
+define('WP_ADMIN', true);
+define('WP_INSTALLING', true); define('ABSPATH', $root);
+define('WP_HOME', 'http://payments-test.local'); define('WP_SITEURL', 'http://payments-test.local');
+define('ECHELON_PAYMENTS_ENABLED', getenv('ECHELON_TEST_PAYMENTS_ENABLED') === '1');
+$table_prefix = 'ep_test_';
+$_SERVER['HTTP_HOST'] = 'payments-test.local';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+require $root . 'wp-settings.php';
+require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+if (!is_blog_installed()) wp_install('Payment tests', 'testadmin', 'test@example.test', false, '', 'isolated-test-password');
+switch_theme('car-rental-theme');
+if (!function_exists('echelon_payments_migrate')) require dirname(__DIR__, 2) . '/functions.php';
+echelon_payments_migrate();

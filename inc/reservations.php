@@ -224,6 +224,8 @@ function echelon_reservation_error($code, $context = []) {
 }
 
 function echelon_handle_reservation_submission() {
+    // An already-open Pay form must not silently become a legacy booking after a pause.
+    if (isset($_POST['echelon_quote_minor']) && !echelon_payments_enabled()) echelon_reservation_error('payment_unavailable');
     if (!isset($_POST['echelon_reservation_nonce']) ||
         !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['echelon_reservation_nonce'])), 'echelon_submit_reservation')) {
         echelon_reservation_error('session');
@@ -322,11 +324,27 @@ function echelon_handle_reservation_submission() {
         + ($chauffeur_smoking_option ? $chauffeur_smoking_option_price : 0);
     $estimated_total = ($unit_rate * ($billing_type === 'daily' ? $days : $hours)) + $addon_total;
 
+    $payment_terms = null;
+    $payment_id = null;
     $token = sanitize_key(wp_unslash($_POST['submission_token'] ?? ''));
-    if (!$token || get_transient('echelon_reservation_' . $token)) {
-        echelon_reservation_error('duplicate');
+    if (echelon_payments_enabled()) {
+        try {
+            $choice = wp_unslash($_POST['pay_full_rental'] ?? '');
+            if (!is_string($choice) || !in_array($choice, ['', '1'], true)) throw new RuntimeException('payment_choice_invalid');
+            $payment_terms = echelon_payments_terms($estimated_total, $rental_service, $vehicle_id, $rental_service === 'self_drive' && $choice === '1');
+            if (!echelon_payments_quote_matches($payment_terms, $_POST)) {
+                echelon_reservation_error('price_changed');
+            }
+            $payment_id = echelon_payments_claim_submission($token);
+        } catch (Throwable $e) {
+            echelon_payments_log(echelon_payments_safe_error($e));
+            if (in_array($e->getMessage(), ['security_deposit_missing', 'security_deposit_invalid'], true)) echelon_reservation_error('security_deposit');
+            echelon_reservation_error('payment_unavailable');
+        }
+    } else {
+        if (!$token || get_transient('echelon_reservation_' . $token)) echelon_reservation_error('duplicate');
+        set_transient('echelon_reservation_' . $token, 1, 10 * MINUTE_IN_SECONDS);
     }
-    set_transient('echelon_reservation_' . $token, 1, 10 * MINUTE_IN_SECONDS);
 
     $reference = 'ER-' . gmdate('ymd') . '-' . strtoupper(wp_generate_password(6, false, false));
     $post_id = wp_insert_post([
@@ -336,9 +354,15 @@ function echelon_handle_reservation_submission() {
     ], true);
 
     if (is_wp_error($post_id)) {
+        if ($payment_id) echelon_payments_submission_failed($payment_id);
         delete_transient('echelon_reservation_' . $token);
         error_log('Echelon reservation insert failed: ' . $post_id->get_error_message());
         echelon_reservation_error('save');
+    }
+
+    if ($payment_id) {
+        try { echelon_payments_update('requests', ['reservation_id' => $post_id], ['id' => $payment_id]); }
+        catch (Throwable $e) { echelon_reservation_error('payment_unavailable'); }
     }
 
     $uploads = ['licence_front' => '', 'licence_back' => '', 'insurance_document' => ''];
@@ -349,6 +373,7 @@ function echelon_handle_reservation_submission() {
         $uploads[$field] = echelon_store_private_reservation_upload($field, $reference, $extensions);
         if (is_wp_error($uploads[$field])) {
             foreach ($uploads as $stored) if (is_array($stored) && !empty($stored['path'])) wp_delete_file($stored['path']);
+            if ($payment_id) echelon_payments_submission_failed($payment_id);
             wp_delete_post($post_id, true);
             delete_transient('echelon_reservation_' . $token);
             error_log('Echelon reservation upload failed for ' . $field . ': ' . $uploads[$field]->get_error_code());
@@ -395,10 +420,27 @@ function echelon_handle_reservation_submission() {
         'estimated_total'      => $estimated_total,
         'submitted_at'         => current_time('mysql', true),
     ];
+    if ($payment_terms) $data['payment_terms'] = $payment_terms;
     foreach ($data as $key => $value) {
         update_post_meta($post_id, '_echelon_' . $key, $value);
     }
 
+    if ($payment_id) {
+        try {
+            $payment = echelon_payments_complete_submission($payment_id, $post_id, $data);
+            echelon_send_reservation_received_emails($post_id);
+            echelon_payments_redirect_stripe(echelon_payments_start($payment_id));
+        } catch (Throwable $e) {
+            echelon_payments_log(echelon_payments_safe_error($e), $payment_id);
+            $payment = echelon_payments_get($payment_id);
+            if ($payment) {
+                echelon_payments_update('requests', ['exception_code' => echelon_payments_safe_error($e)], ['id' => $payment_id]);
+                wp_safe_redirect(add_query_arg('retry_error', '1', echelon_payments_url($payment)), 303);
+                exit;
+            }
+            echelon_reservation_error('payment_unavailable');
+        }
+    }
     echelon_send_reservation_received_emails($post_id);
     wp_safe_redirect(echelon_reservation_page_url(['reservation' => 'received', 'reference' => $reference]));
     exit;
@@ -481,6 +523,11 @@ function echelon_reservation_email_details($post_id) {
         $details[__('Trip Type', 'echelon')] = echelon_reservation_trip_types()[$get('trip_type')] ?? $get('trip_type');
         $details[__('Duration', 'echelon')] = sprintf(_n('%s hour', '%s hours', (int) $hours, 'echelon'), $hours);
     }
+    $payment = function_exists('echelon_payments_for_reservation') ? echelon_payments_for_reservation($post_id) : null;
+    if ($payment && echelon_payments_saved_terms($payment)) {
+        unset($details[__('Estimated Total', 'echelon')]);
+        $details = array_merge($details, echelon_payments_terms_lines($payment));
+    }
     return array_filter($details, static fn($value) => $value !== '' && $value !== null);
 }
 
@@ -492,6 +539,10 @@ function echelon_render_reservation_email($post_id, $status, $audience = 'custom
         'cancelled' => [__('Reservation cancelled', 'echelon'), __('Your request has been cancelled.', 'echelon'), __('This reservation is no longer active. If you did not request this change or would like to rebook, please contact our concierge.', 'echelon')],
     ];
     [$eyebrow, $heading, $message] = $status_content[$status] ?? $status_content['pending'];
+    $payment = function_exists('echelon_payments_for_reservation') ? echelon_payments_for_reservation($post_id) : null;
+    if ($payment && $status === 'pending') $message = __('Your booking details are saved. Complete payment through secure Stripe Checkout to confirm your reservation.', 'echelon');
+    if ($payment && $status === 'confirmed' && $payment->state === 'paid') $message = __('Your payment has been received and your booking is confirmed. Our concierge will contact you with delivery details.', 'echelon');
+
     if ($audience === 'admin') {
         $eyebrow = $status === 'pending' ? __('New booking request', 'echelon') : __('Booking status updated', 'echelon');
         $heading = $status === 'pending' ? __('A new reservation needs review.', 'echelon') : sprintf(__('Reservation marked %s.', 'echelon'), $status);
@@ -518,7 +569,7 @@ function echelon_reservation_has_confirmed_conflict($vehicle_id, $pickup_date, $
     $return_at = $return_date . ' ' . ($return_time ?: '23:59');
     $conflicts = get_posts([
         'post_type' => 'rental_reservation', 'post_status' => 'publish',
-        'posts_per_page' => 1, 'fields' => 'ids', 'post__not_in' => $exclude_id ? [$exclude_id] : [],
+        'posts_per_page' => 1, 'fields' => 'ids', 'cache_results' => false, 'post__not_in' => $exclude_id ? [$exclude_id] : [],
         'meta_query' => [
             'relation' => 'AND',
             ['key' => '_echelon_status', 'value' => 'confirmed'],
@@ -527,6 +578,8 @@ function echelon_reservation_has_confirmed_conflict($vehicle_id, $pickup_date, $
             ['key' => '_echelon_return_at', 'value' => $pickup_at, 'compare' => '>', 'type' => 'DATETIME'],
         ],
     ]);
+    global $wpdb;
+    if ($wpdb->last_error && function_exists('echelon_payments_enabled') && get_option('echelon_payments_schema') === '2') throw new RuntimeException('availability_read_failed');
     return !empty($conflicts);
 }
 
@@ -660,26 +713,47 @@ function echelon_save_reservation_status($post_id) {
     if (!in_array($new_status, ['pending', 'confirmed', 'cancelled'], true)) {
         return;
     }
-    $old_status = get_post_meta($post_id, '_echelon_status', true) ?: 'pending';
-    if ($new_status === 'confirmed' && echelon_reservation_has_confirmed_conflict(
-        get_post_meta($post_id, '_echelon_vehicle_id', true),
-        get_post_meta($post_id, '_echelon_pickup_date', true),
-        get_post_meta($post_id, '_echelon_return_date', true),
-        $post_id,
-        get_post_meta($post_id, '_echelon_pickup_time', true),
-        get_post_meta($post_id, '_echelon_return_time', true)
-    )) {
+    $payment_lock = '';
+    try {
+        if (get_option('echelon_payments_schema') === '2') {
+            $payment_lock = 'vehicle:' . (int) get_post_meta($post_id, '_echelon_vehicle_id', true);
+            echelon_payments_lock($payment_lock);
+            clean_post_cache($post_id);
+        }
+        $old_status = get_post_meta($post_id, '_echelon_status', true) ?: 'pending';
+        if ($new_status === 'confirmed' && (echelon_reservation_has_confirmed_conflict(
+            get_post_meta($post_id, '_echelon_vehicle_id', true),
+            get_post_meta($post_id, '_echelon_pickup_date', true),
+            get_post_meta($post_id, '_echelon_return_date', true),
+            $post_id,
+            get_post_meta($post_id, '_echelon_pickup_time', true),
+            get_post_meta($post_id, '_echelon_return_time', true)
+        ) || ($payment_lock && echelon_payments_admin_hold_conflict($post_id)))) {
+            set_transient('echelon_reservation_conflict_' . get_current_user_id() . '_' . $post_id, 1, MINUTE_IN_SECONDS);
+            $new_status = 'pending';
+        }
+        if ($payment_lock) echelon_payments_meta($post_id, 'status', $new_status);
+        else update_post_meta($post_id, '_echelon_status', $new_status);
+        if ($payment_lock && $new_status === 'confirmed') {
+            $linked_payment = echelon_payments_for_reservation($post_id);
+            if ($linked_payment && $linked_payment->state === 'paid' && !$linked_payment->confirmed_at) {
+                echelon_payments_update('requests', ['confirmed_at' => gmdate('Y-m-d H:i:s'), 'hold_active' => 0, 'exception_code' => ''], ['id' => $linked_payment->id]);
+                echelon_payments_history($linked_payment->id, 'admin_resolved_allocation');
+            }
+        }
+        if ($new_status !== $old_status) {
+            $email = get_post_meta($post_id, '_echelon_customer_email', true);
+            $reference = get_post_meta($post_id, '_echelon_reference', true);
+            $status_label = ucfirst($new_status);
+            if (is_email($email)) echelon_send_reservation_email($email, sprintf(__('Reservation %1$s — %2$s', 'echelon'), $status_label, $reference), echelon_render_reservation_email($post_id, $new_status, 'customer'));
+            echelon_send_reservation_email(echelon_reservation_setting('admin_notification_email'), sprintf(__('Reservation %1$s — %2$s', 'echelon'), $status_label, $reference), echelon_render_reservation_email($post_id, $new_status, 'admin'));
+            update_post_meta($post_id, '_echelon_status_email_sent_at', current_time('mysql', true));
+        }
+    } catch (Throwable $e) {
+        echelon_payments_log('admin_status_busy', (string) $post_id);
         set_transient('echelon_reservation_conflict_' . get_current_user_id() . '_' . $post_id, 1, MINUTE_IN_SECONDS);
-        $new_status = 'pending';
-    }
-    update_post_meta($post_id, '_echelon_status', $new_status);
-    if ($new_status !== $old_status) {
-        $email = get_post_meta($post_id, '_echelon_customer_email', true);
-        $reference = get_post_meta($post_id, '_echelon_reference', true);
-        $status_label = ucfirst($new_status);
-        if (is_email($email)) echelon_send_reservation_email($email, sprintf(__('Reservation %1$s — %2$s', 'echelon'), $status_label, $reference), echelon_render_reservation_email($post_id, $new_status, 'customer'));
-        echelon_send_reservation_email(echelon_reservation_setting('admin_notification_email'), sprintf(__('Reservation %1$s — %2$s', 'echelon'), $status_label, $reference), echelon_render_reservation_email($post_id, $new_status, 'admin'));
-        update_post_meta($post_id, '_echelon_status_email_sent_at', current_time('mysql', true));
+    } finally {
+        if ($payment_lock) echelon_payments_unlock($payment_lock);
     }
 }
 add_action('save_post_rental_reservation', 'echelon_save_reservation_status');

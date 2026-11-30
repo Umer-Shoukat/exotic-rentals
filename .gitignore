@@ -32,3 +32,7 @@ Thumbs.db
 *.zip
 *.tar
 *.tar.gz
+
+# Payment SDK build dependencies (scoped runtime is committed)
+scripts/payments/vendor/
+scripts/payments/build/

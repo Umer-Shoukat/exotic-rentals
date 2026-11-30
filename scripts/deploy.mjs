@@ -5,12 +5,14 @@ import { spawn, spawnSync } from 'node:child_process';
 const themeDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const remoteHost = 'u943866697@46.202.182.18';
 const remotePort = '65002';
-const remoteThemeDir = '/home/u943866697/domains/echelonmotions.net/public_html/wp-content/themes/car-rental-theme/';
 const args = process.argv.slice(2);
-const dryRun = args[0] === '--dry-run';
+const dryRun = args.includes('--dry-run');
+const staging = args.includes('--staging');
+const remoteRoot = '/home/u943866697/domains/echelonmotions.net/public_html';
+const remoteThemeDir = `${remoteRoot}${staging ? '/stripe' : ''}/wp-content/themes/car-rental-theme/`;
 
-if (args.length > 1 || (args.length === 1 && !dryRun)) {
-  console.error('Usage: npm run deploy -- [--dry-run]');
+if (new Set(args).size !== args.length || args.some((arg) => !['--dry-run', '--staging'].includes(arg))) {
+  console.error('Usage: npm run deploy -- [--staging] [--dry-run]');
   process.exit(2);
 }
 
@@ -20,12 +22,22 @@ const rsyncOptions = [
   '--verbose',
   '--exclude=.git/',
   '--exclude=node_modules/',
+  '--exclude=scripts/payments/',
+  '--exclude=tests/',
+  '--exclude=.env',
+  '--exclude=.env.*',
+  '--exclude=docs/payment-qa/',
   '--exclude=.DS_Store',
 ];
 
 const tarOptions = [
   '--exclude=.git',
   '--exclude=node_modules',
+  '--exclude=scripts/payments',
+  '--exclude=tests',
+  '--exclude=.env',
+  '--exclude=.env.*',
+  '--exclude=docs/payment-qa',
   '--exclude=.DS_Store',
 ];
 
@@ -111,6 +123,7 @@ function deployWithTar() {
   });
 }
 
+console.log(`${dryRun ? 'Dry run' : 'Deploy'} target: ${staging ? 'STAGING' : 'PRODUCTION'} (${remoteHost}:${remoteThemeDir})`);
 run('npm', ['run', 'build']);
 
 if (commandExists('rsync')) {

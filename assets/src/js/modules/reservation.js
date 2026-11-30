@@ -1,4 +1,5 @@
 import flatpickr from 'flatpickr';
+import { paymentAmounts } from './payment-terms';
 
 export function initReservationFlow() {
   const root = document.querySelector('[data-reservation-flow]');
@@ -44,7 +45,8 @@ export function initReservationFlow() {
     return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date : null;
   };
   const selectedText = (control) => control?.options?.[control.selectedIndex]?.text || '—';
-  const currency = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value || 0);
+  const paymentCheckout = root.dataset.paymentCheckout === '1';
+  const currency = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: paymentCheckout ? 2 : 0, maximumFractionDigits: paymentCheckout ? 2 : 0 }).format(value || 0);
   const dateTime = (dateValue, timeValue) => {
     const date = parseDate(dateValue);
     const [hours, minutes] = (timeValue || '').split(':').map(Number);
@@ -127,6 +129,19 @@ export function initReservationFlow() {
     updateSummary();
   }
 
+  const paymentBreakdown = (total) => paymentAmounts(total, selectedService(), selectedVehicle()?.dataset.vehicleDepositMinor, Boolean(form.elements.pay_full_rental?.checked));
+  function paymentRows(amounts) {
+    if (!amounts) return '';
+    return `<div><span>Rental total</span><strong>${currency(amounts.rental / 100)}</strong></div>
+      ${selectedService() === 'self_drive' ? `<div><span>Refundable security deposit</span><strong>${currency(amounts.deposit / 100)}</strong></div>` : ''}
+      <div><span>Rental balance after this payment</span><strong>${currency(amounts.remaining / 100)}</strong></div>`;
+  }
+  function paymentMessage(amounts) {
+    if (!amounts) return selectedService() === 'self_drive' ? 'The security deposit is not configured for this car. Please contact our concierge before paying.' : 'Select a service and valid schedule to see the amount due.';
+    if (selectedService() === 'chauffeur') return 'Pay a 50% advance now to confirm your booking. The remaining 50% is payable after service and is not collected through this checkout.';
+    return form.elements.pay_full_rental?.checked ? 'Pay the rental in full plus the separate refundable security deposit to confirm your booking.' : 'Only the refundable security deposit is charged now to confirm your booking. The rental balance remains payable separately.';
+  }
+
   function updateSummary() {
     const vehicle = selectedVehicle();
     if (!vehicle) {
@@ -157,7 +172,18 @@ export function initReservationFlow() {
     addonsRow.hidden = addons.length === 0;
     root.querySelector('[data-summary-addons]').textContent = addons.map((addon) => addon.price > 0 ? `${addon.label} (${currency(addon.price)})` : addon.label).join(', ') || '—';
     const minimumUnits = service === 'self_drive' ? Math.ceil(minimumSelfDriveHours / 24) : Math.max(minimumChauffeurHours, Number(vehicle.dataset.vehicleMinimumHours || 3));
-    root.querySelector('[data-summary-total]').textContent = currency((rate * (units || minimumUnits)) + addonTotal());
+    const payable = (rate * (units || minimumUnits)) + addonTotal();
+    const amounts = paymentCheckout ? paymentBreakdown(payable) : null;
+    root.querySelector('[data-summary-total]').textContent = paymentCheckout ? (amounts ? currency(amounts.due / 100) : 'Unavailable') : currency(payable);
+    if (paymentCheckout) {
+      form.elements.echelon_quote_minor.value = amounts ? String(amounts.due) : '';
+      form.elements.echelon_rental_minor.value = amounts ? String(amounts.rental) : '';
+      form.elements.echelon_deposit_minor.value = amounts ? String(amounts.deposit) : '';
+      root.querySelector('[data-payment-breakdown]').innerHTML = paymentRows(amounts);
+      root.querySelector('[data-payment-message]').textContent = paymentMessage(amounts);
+      root.querySelector('[data-payment-review-message]').textContent = paymentMessage(amounts);
+      form.querySelector('button[type="submit"]').disabled = !amounts;
+    }
   }
 
   function updateReview() {
@@ -169,6 +195,7 @@ export function initReservationFlow() {
     const rate = service === 'self_drive' ? Number(vehicle.dataset.vehicleDailyPrice) : Number(vehicle.dataset.vehiclePrice);
     const addons = selectedAddons();
     const total = (rate * units) + addonTotal();
+    const amounts = paymentCheckout ? paymentBreakdown(total) : null;
     root.querySelector('[data-reservation-review]').innerHTML = `
       <div><span>Vehicle</span><strong>${escapeHtml(vehicle.dataset.vehicleName)}</strong></div>
       <div><span>Service</span><strong>${escapeHtml(serviceLabel())}</strong></div>
@@ -179,7 +206,8 @@ export function initReservationFlow() {
       ${addons.map((addon) => `<div><span>${escapeHtml(addon.label)}</span><strong>${addon.price > 0 ? `+${currency(addon.price)}` : 'Selected'}</strong></div>`).join('')}
       <div><span>Name</span><strong>${escapeHtml(form.elements.customer_name.value)}</strong></div>
       <div><span>Contact</span><strong>${escapeHtml(form.elements.customer_phone.value)}</strong></div>
-      <div class="reservation-review__total"><span>Estimated total</span><strong>${currency(total)}</strong></div>`;
+      ${paymentCheckout ? paymentRows(amounts) : ''}
+      <div class="reservation-review__total"><span>${paymentCheckout ? 'Due now' : 'Estimated total'}</span><strong>${paymentCheckout ? (amounts ? currency(amounts.due / 100) : 'Unavailable') : currency(total)}</strong></div>`;
   }
 
   function escapeHtml(value) {
@@ -326,6 +354,7 @@ export function initReservationFlow() {
     updateSummary();
   }));
   serviceControls.forEach((control) => control.addEventListener('change', updateConditionalFields));
+  form.elements.pay_full_rental?.addEventListener('change', () => { updateSummary(); updateReview(); });
   form.querySelectorAll('[data-addon-price]').forEach((control) => control.addEventListener('change', updateSummary));
   [pickupTime, returnTime, form.elements.pickup_location_id, form.elements.return_location_id].forEach((control) => control.addEventListener('change', updateSummary));
   form.querySelectorAll('input, select').forEach((field) => {
@@ -349,13 +378,37 @@ export function initReservationFlow() {
       if (validateStep()) showStep(current + 1);
     }
   });
+  const payButton = paymentCheckout ? form.querySelector('button[type="submit"]') : null;
+  const payButtonContent = payButton?.innerHTML;
+  let submittingPayment = false;
+  window.addEventListener('pageshow', () => {
+    submittingPayment = false;
+    if (payButton) {
+      payButton.disabled = false;
+      payButton.innerHTML = payButtonContent;
+      payButton.classList.remove('is-loading');
+      payButton.removeAttribute('aria-busy');
+    }
+    form.querySelector('[data-payment-submit-status]')?.setAttribute('hidden', '');
+  });
   form.addEventListener('submit', (event) => {
+    if (submittingPayment) { event.preventDefault(); return; }
+    if (paymentCheckout && !form.elements.echelon_quote_minor.value) { event.preventDefault(); return; }
     const firstInvalidStep = steps.findIndex((step, index) => !validateStep(index + 1, false));
     if (firstInvalidStep >= 0) {
       event.preventDefault();
       showStep(firstInvalidStep + 1);
       const invalidField = steps[firstInvalidStep].querySelector('[aria-invalid="true"]');
       (invalidField?._timePickerTrigger || invalidField?._flatpickr?.altInput || invalidField)?.focus({ preventScroll: true });
+      return;
+    }
+    if (payButton && !event.defaultPrevented) {
+      submittingPayment = true;
+      payButton.disabled = true;
+      payButton.classList.add('is-loading');
+      payButton.setAttribute('aria-busy', 'true');
+      payButton.textContent = payButton.dataset.loadingLabel;
+      form.querySelector('[data-payment-submit-status]')?.removeAttribute('hidden');
     }
   });
   updateServiceAvailability();
