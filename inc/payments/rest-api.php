@@ -92,20 +92,7 @@ function echelon_payments_customer_page() {
         get_footer();
         exit;
     }
-    echo '<main class="reservation"><div class="reservation__shell"><section class="reservation-success"><p class="reservation__eyebrow">Secure payment</p><h1>' . esc_html($heading) . '</h1><p>' . esc_html($message) . '</p>';
-    echo '<p>Reference: <strong>' . esc_html(get_post_meta($p->reservation_id, '_echelon_reference', true)) . '</strong></p><p>Amount: ' . esc_html(strtoupper($p->currency) . ' ' . number_format($p->amount / 100, 2)) . '</p>';
-    foreach (echelon_payments_terms_lines($p) as $label => $value) echo '<p>' . esc_html($label) . ': <strong>' . esc_html($value) . '</strong></p>';
-    $booking_status = get_post_meta($p->reservation_id, '_echelon_status', true);
-    if (!$paid && $p->state === 'unpaid' && !$availability_blocked && $booking_status !== 'cancelled' && echelon_payments_enabled()) {
-        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="echelon_payment_retry"><input type="hidden" name="echelon_payment" value="' . esc_attr($p->id) . '"><input type="hidden" name="key" value="' . esc_attr(echelon_payments_token($p)) . '">';
-        wp_nonce_field('echelon_payment_retry:' . $p->id);
-        echo '<button class="btn btn--primary" type="submit">Continue to Stripe</button></form>';
-    }
-    if ($availability_blocked) echo '<p><a class="btn btn--primary" href="' . esc_url(home_url('/reservation/')) . '">' . esc_html__('Change car or dates', 'echelon') . '</a></p>';
-    $checkout_error_code = $p->exception_code ?? '';
-    if ($checkout_error_code === 'vehicle_unavailable' && !$availability_blocked) $checkout_error_code = '';
-    if (isset($_GET['retry_error']) && !$paid && $p->state === 'unpaid' && $booking_status !== 'cancelled') echo '<p role="alert">' . esc_html(echelon_payments_checkout_error_message($checkout_error_code)) . '</p>';
-    echo '<p><a href="' . esc_url(echelon_payments_url($p)) . '">Check payment status</a></p><a class="btn btn--outline" href="' . esc_url(home_url('/')) . '">Return home</a></section></div></main>';
+    require __DIR__ . '/views/status.php';
     get_footer();
     exit;
 }

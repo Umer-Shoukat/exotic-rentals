@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const fixture = fileURLToPath(new URL('./fixtures/return-page.php', import.meta.url));
 const render = (scenario) => execFileSync(process.env.ECHELON_TEST_PHP || 'php', [fixture, scenario], { encoding: 'utf8' });
-for (const scenario of ['launch', 'back', 'paid', 'paid_terms', 'paid_unconfirmed', 'paid_cancelled', 'processing', 'cancelled', 'failure', 'unsafe', 'unavailable', 'available_again']) {
+for (const scenario of ['launch', 'back', 'unpaid_terms', 'paid', 'paid_terms', 'paid_unconfirmed', 'paid_cancelled', 'processing', 'cancelled', 'failure', 'unsafe', 'unavailable', 'available_again']) {
   const html = render(scenario);
   assert.ok(!html.includes('<script>'), `${scenario} must not automatically launch Checkout`);
   if (['paid', 'paid_terms', 'paid_unconfirmed', 'paid_cancelled', 'processing', 'cancelled', 'unavailable'].includes(scenario)) assert.ok(!html.includes('Continue to Stripe'), `${scenario} must not offer another payment`);
@@ -21,6 +21,10 @@ for (const scenario of ['launch', 'back', 'paid', 'paid_terms', 'paid_unconfirme
     assert.ok(html.includes('&lt;script&gt;'), 'Saved booking text is escaped');
     if (scenario === 'paid_terms') assert.ok(html.includes('Remaining rental balance') && html.includes('50% advance'), 'Saved financial terms remain visible');
     else assert.ok(!html.includes('Remaining rental balance'), 'Legacy records are not assigned new balance terms');
-  } else assert.ok(!html.includes('Your journey is booked.'), `${scenario} cannot display confirmed-success content`);
+  } else {
+    assert.ok(!html.includes('Your journey is booked.'), `${scenario} cannot display confirmed-success content`);
+    assert.ok(html.includes('payment-status__actions') && html.includes('Check payment status') && html.includes('Return home'), `${scenario} retains status and home actions`);
+    if (scenario === 'unpaid_terms') assert.ok(html.includes('USD 0.00') && html.includes('USD 200.00') && html.includes('50% advance'), 'Unpaid view preserves saved amounts and terms without claiming money received');
+  }
 }
 console.log('PASS: saved payment pages never auto-launch Stripe; unpaid retry remains available; paid, processing and cancelled bookings cannot pay again.');

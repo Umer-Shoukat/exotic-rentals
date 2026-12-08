@@ -52,7 +52,7 @@ function esc_url($value) { return esc_html($value); }
 function home_url($path) { return 'https://example.test' . $path; }
 function admin_url($path) { return 'https://example.test/wp-admin/' . $path; }
 function wp_nonce_field($action) {}
-function echelon_payments_terms_lines($p) { return $GLOBALS['scenario'] === 'paid_terms' ? ['Rental total' => 'USD 200.00', 'Checkout payment' => 'USD 100.00', 'Amount received' => 'USD 100.00', 'Remaining rental balance' => 'USD 100.00', 'Payment terms' => '50% advance confirms your booking. The balance is payable after service and is not collected through this checkout.'] : []; }
+function echelon_payments_terms_lines($p) { return in_array($GLOBALS['scenario'], ['paid_terms', 'unpaid_terms'], true) ? ['Rental total' => 'USD 200.00', 'Checkout payment' => 'USD 100.00', 'Amount received' => $GLOBALS['scenario'] === 'paid_terms' ? 'USD 100.00' : 'USD 0.00', 'Remaining rental balance' => $GLOBALS['scenario'] === 'paid_terms' ? 'USD 100.00' : 'USD 200.00', 'Payment terms' => '50% advance confirms your booking. The balance is payable after service and is not collected through this checkout.'] : []; }
 function echelon_payments_url($p) { return 'https://example.test/reservation/?echelon_payment=' . $p->id . '&key=' . str_repeat('a', 64); }
 function wp_json_encode($value, $flags = 0) { return json_encode($value, $flags); }
 // Load the actual URL guard while replacing provider operations with this fixture.

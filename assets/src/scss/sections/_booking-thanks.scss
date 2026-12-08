@@ -23,6 +23,21 @@
   &__actions { display: flex; flex-wrap: wrap; gap: 12px; .btn { white-space: normal; text-align: center; } }
 }
 
+.payment-status {
+  &__shell { max-width: 800px; }
+  &__icon { color: #e5c18b; border-color: rgba(229,193,139,.35); background: rgba(229,193,139,.08); }
+  &__actions {
+    justify-content: center;
+    gap: 14px;
+    margin-top: 28px;
+    padding-top: 28px;
+    border-top: 1px solid rgba(255,255,255,.12);
+    form { display: flex; }
+    .btn { min-height: 52px; }
+  }
+  &__alert { margin-top: 24px; padding: 16px 18px; border-left: 2px solid var(--color-accent); background: rgba(212,9,36,.08); color: #ffc0c9; font-size: 14px; line-height: 1.7; }
+}
+
 @include down(md) {
   .booking-thanks {
     padding: calc(var(--header-height) + 28px) 0 48px;
@@ -33,5 +48,11 @@
     h2 { font-size: 24px; }
     &__next { margin-top: 16px; ol { grid-template-columns: 1fr; gap: 24px; } }
     &__actions { width: 100%; .btn { flex: 1 1 180px; } }
+  }
+  .payment-status__actions {
+    flex-direction: column;
+    align-items: stretch;
+    form, > .btn { flex: 0 0 auto; width: 100%; }
+    form .btn { width: 100%; flex: 1 1 auto; }
   }
 }
