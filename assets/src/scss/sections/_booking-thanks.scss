@@ -1,0 +1,37 @@
+.booking-thanks {
+  padding: calc(var(--header-height) + 56px) 0 72px;
+  background: radial-gradient(ellipse at 50% 0, rgba(212, 9, 36, .09), transparent 48%), #090909;
+
+  &__shell { max-width: 1040px; }
+  &__header { max-width: 760px; margin: 0 auto 40px; text-align: center; }
+  &__check { display: grid; place-items: center; width: 64px; height: 64px; margin: 0 auto 24px; border: 1px solid rgba(118, 213, 162, .35); border-radius: 50%; color: #91deb2; background: rgba(118, 213, 162, .08); svg { width: 32px; height: 32px; } }
+  &__eyebrow { color: #d9a0a8; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+  h1 { margin: 16px 0; font: 48px/1.12 var(--font-display); text-transform: uppercase; text-wrap: balance; }
+  &__intro { max-width: 590px; margin: 0 auto; color: #b8b8b8; font-size: 15px; line-height: 1.7; }
+  &__reference { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px 20px; margin-top: 24px; padding: 14px 20px; border: 1px solid rgba(255,255,255,.14); border-radius: 6px; background: #141414; font-size: 13px; span { color: #aaa; } strong { color: #fff; letter-spacing: .04em; overflow-wrap: anywhere; } }
+  &__grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 20px; align-items: start; }
+  &__card { min-width: 0; padding: 28px; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; background: linear-gradient(145deg, #191919, #111); }
+  h2 { margin: 10px 0 20px; font: 26px/1.2 var(--font-display); text-transform: uppercase; }
+  &__details { margin: 0; > div { display: flex; justify-content: space-between; gap: 20px; padding: 13px 0; border-bottom: 1px solid rgba(255,255,255,.08); font-size: 13px; line-height: 1.6; } dt { color: #aaa; } dd { max-width: 65%; margin: 0; text-align: right; overflow-wrap: anywhere; color: #f0f0f0; } }
+  &__amounts dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+  &__details > &__received { margin: 8px -12px 0; padding: 16px 12px; border: 0; border-radius: 6px; background: rgba(118,213,162,.07); dt, dd { color: #91deb2; } }
+  &__terms { margin-top: 20px; padding: 16px; border-left: 2px solid var(--color-accent); background: rgba(212,9,36,.06); color: #c7c7c7; font-size: 13px; line-height: 1.7; }
+  &__schedule { display: grid; gap: 20px; margin: 24px 0 14px; padding-left: 18px; border-left: 1px solid rgba(255,255,255,.18); > div { position: relative; &::before { content: ''; position: absolute; top: 5px; left: -23px; width: 9px; height: 9px; border: 2px solid #d40924; border-radius: 50%; background: #171717; } } h3 { margin: 0 0 6px; color: #aaa; font: 600 11px/1.5 var(--font-body); text-transform: uppercase; letter-spacing: .06em; } p { color: #fff; font-size: 14px; line-height: 1.6; } span { display: block; margin-top: 4px; color: #aaa; font-size: 13px; line-height: 1.6; } }
+  &__muted { color: #999; font-size: 11px; line-height: 1.6; }
+  &__next { margin-top: 36px; padding: 28px 0; border-bottom: 1px solid rgba(255,255,255,.12); ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin-top: 24px; } li { display: flex; gap: 14px; > span { flex: 0 0 auto; color: #d9a0a8; font: 20px/1.3 var(--font-display); } } h3 { margin: 0 0 8px; font: 600 14px/1.4 var(--font-body); } li p { color: #aaa; font-size: 13px; line-height: 1.7; } }
+  &__footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 24px; margin-top: 28px; h2 { margin: 0 0 8px; font-size: 22px; } p { color: #aaa; font-size: 13px; line-height: 1.6; } }
+  &__actions { display: flex; flex-wrap: wrap; gap: 12px; .btn { white-space: normal; text-align: center; } }
+}
+
+@include down(md) {
+  .booking-thanks {
+    padding: calc(var(--header-height) + 28px) 0 48px;
+    &__header { margin-bottom: 28px; }
+    h1 { font-size: 34px; }
+    &__grid { grid-template-columns: 1fr; gap: 16px; }
+    &__card { padding: 22px 18px; }
+    h2 { font-size: 24px; }
+    &__next { margin-top: 16px; ol { grid-template-columns: 1fr; gap: 24px; } }
+    &__actions { width: 100%; .btn { flex: 1 1 180px; } }
+  }
+}

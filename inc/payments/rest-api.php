@@ -87,6 +87,11 @@ function echelon_payments_customer_page() {
         $message = $paid ? 'Payment was received. Contact our concierge about the cancellation and refund status. Please do not pay again.' : 'No payment is required for this cancelled booking. Contact our concierge to book again.';
     }
     get_header();
+    if ($confirmed) {
+        require __DIR__ . '/views/confirmed.php';
+        get_footer();
+        exit;
+    }
     echo '<main class="reservation"><div class="reservation__shell"><section class="reservation-success"><p class="reservation__eyebrow">Secure payment</p><h1>' . esc_html($heading) . '</h1><p>' . esc_html($message) . '</p>';
     echo '<p>Reference: <strong>' . esc_html(get_post_meta($p->reservation_id, '_echelon_reference', true)) . '</strong></p><p>Amount: ' . esc_html(strtoupper($p->currency) . ' ' . number_format($p->amount / 100, 2)) . '</p>';
     foreach (echelon_payments_terms_lines($p) as $label => $value) echo '<p>' . esc_html($label) . ': <strong>' . esc_html($value) . '</strong></p>';
