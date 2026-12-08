@@ -281,6 +281,15 @@
   strong { white-space: nowrap; }
 }
 .reservation-payment-message { font-size: 13px; line-height: 1.6; color: rgba(255,255,255,.65); }
+.reservation-availability {
+  margin: 24px 0;
+  padding: 14px 16px;
+  border: 1px solid rgba(255,255,255,.18);
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgba(255,255,255,.75);
+  &[data-state="unavailable"] { border-color: #d40924; color: #ff8a9a; }
+}
 .reservation__form button.is-loading {
   cursor: wait;
   &::before { content: ''; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: reservation-payment-spin .8s linear infinite; }

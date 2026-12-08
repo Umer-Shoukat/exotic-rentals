@@ -1,5 +1,7 @@
 # Payment verification
 
+Run `php tests/payments/availability.php` for database-free public availability boundary checks: confirmed bookings, active holds, UTC conversion, malformed inputs, minimal responses, rate limits and infrastructure failure. Staging browser acceptance must also verify the date-section message updates when the selection changes.
+
 The database-free return-page regression check runs with `node tests/payments/return-page.test.mjs` (set `ECHELON_TEST_PHP` to a PHP 8.1+ executable if needed). It exercises the actual customer-page renderer with isolated provider/WordPress fixtures. It checks that saved pages never automatically launch Stripe, unpaid retry remains available, and paid/processing/cancelled bookings cannot pay again. It does not substitute for deployed browser acceptance.
 
 Use PHP 8.2+ with mysqli, curl and mbstring. Provide a **dedicated temporary MySQL instance**, never your site's socket. The bootstrap refuses a socket outside `/tmp/echelon-payment-tests*`, creates database `echelon_payments_tests`, installs WordPress into it using this workspace's core files, and never reads the site's `wp-config.php`. Root access without a password is intended only for that isolated local instance.

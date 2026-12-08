@@ -46,6 +46,12 @@ export function initReservationFlow() {
   };
   const selectedText = (control) => control?.options?.[control.selectedIndex]?.text || '—';
   const paymentCheckout = root.dataset.paymentCheckout === '1';
+  const availabilityNotice = form.querySelector('[data-reservation-availability]');
+  let availabilityTimer;
+  let availabilityController;
+  let availabilityRevision = 0;
+  let availabilityKey = '';
+  let availabilityCheckedAt = 0;
   const currency = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: paymentCheckout ? 2 : 0, maximumFractionDigits: paymentCheckout ? 2 : 0 }).format(value || 0);
   const dateTime = (dateValue, timeValue) => {
     const date = parseDate(dateValue);
@@ -143,6 +149,7 @@ export function initReservationFlow() {
   }
 
   function updateSummary() {
+    scheduleAvailabilityCheck();
     const vehicle = selectedVehicle();
     if (!vehicle) {
       root.querySelector('[data-summary-vehicle]').textContent = 'No vehicle selected';
@@ -184,6 +191,47 @@ export function initReservationFlow() {
       root.querySelector('[data-payment-review-message]').textContent = paymentMessage(amounts);
       form.querySelector('button[type="submit"]').disabled = !amounts;
     }
+  }
+
+  // Early feedback blocks known conflicts; the final inventory check stays at Pay.
+  function scheduleAvailabilityCheck() {
+    if (!availabilityNotice || !root.dataset.availabilityUrl) return;
+    const start = dateTime(pickup.value, pickupTime.value);
+    const end = dateTime(returnDate.value, returnTime.value);
+    const vehicle = selectedVehicle();
+    const ready = vehicle && start && end && end > start;
+    const data = ready ? { vehicle_id: vehicle.value, pickup_date: pickup.value, pickup_time: pickupTime.value, return_date: returnDate.value, return_time: returnTime.value } : null;
+    const key = JSON.stringify(data);
+    if (key === availabilityKey && Date.now() - availabilityCheckedAt < 30000) return;
+    availabilityKey = key;
+    availabilityCheckedAt = Date.now();
+    const revision = ++availabilityRevision;
+    clearTimeout(availabilityTimer);
+    availabilityController?.abort();
+    availabilityNotice.hidden = !ready;
+    if (!ready) return;
+    availabilityNotice.dataset.state = 'checking';
+    availabilityNotice.textContent = 'Checking availability…';
+    availabilityTimer = window.setTimeout(async () => {
+      const controller = new AbortController();
+      availabilityController = controller;
+      const timeout = window.setTimeout(() => controller.abort(), 8000);
+      try {
+        const response = await fetch(root.dataset.availabilityUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), cache: 'no-store', credentials: 'same-origin', signal: controller.signal });
+        if (!response.ok) throw new Error('Availability check failed');
+        const result = await response.json();
+        if (typeof result.available !== 'boolean') throw new Error('Invalid availability response');
+        if (revision !== availabilityRevision) return;
+        availabilityNotice.dataset.state = result.available ? 'available' : 'unavailable';
+        availabilityNotice.textContent = result.available
+          ? 'This car is currently available for your selected dates and times. Availability will be checked again when you pay.'
+          : 'This car is unavailable for your selected dates and times. Please choose different dates or another car.';
+      } catch (error) {
+        if (revision !== availabilityRevision) return;
+        availabilityNotice.dataset.state = 'unknown';
+        availabilityNotice.textContent = 'Availability could not be checked now. It will be checked again when you pay.';
+      } finally { clearTimeout(timeout); }
+    }, 350);
   }
 
   function updateReview() {
@@ -343,6 +391,10 @@ export function initReservationFlow() {
       if (message) { invalid.push({ field, message }); showFieldError(field, message); }
     });
     showValidationSummary(panel, invalid.map(({ message }) => message));
+    if (!invalid.length && stepNumber === 2 && availabilityNotice && !availabilityNotice.hidden && ['checking', 'unavailable'].includes(availabilityNotice.dataset.state)) {
+      if (shouldFocus) availabilityNotice.focus();
+      return false;
+    }
     if (invalid.length && shouldFocus) (invalid[0].field._timePickerTrigger || invalid[0].field._flatpickr?.altInput || invalid[0].field).focus({ preventScroll: true });
     return invalid.length === 0;
   }
@@ -400,6 +452,7 @@ export function initReservationFlow() {
       showStep(firstInvalidStep + 1);
       const invalidField = steps[firstInvalidStep].querySelector('[aria-invalid="true"]');
       (invalidField?._timePickerTrigger || invalidField?._flatpickr?.altInput || invalidField)?.focus({ preventScroll: true });
+      if (!invalidField && firstInvalidStep === 1) availabilityNotice?.focus();
       return;
     }
     if (payButton && !event.defaultPrevented) {

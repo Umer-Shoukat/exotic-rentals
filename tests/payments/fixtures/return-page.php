@@ -4,6 +4,8 @@ define('ABSPATH', __DIR__);
 define('DAY_IN_SECONDS', 86400);
 $scenario = $argv[1] ?? 'launch';
 $fixture = (object) ['id' => 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'created_at' => gmdate('Y-m-d H:i:s'), 'active_attempt' => 'attempt', 'reservation_id' => 1, 'state' => $scenario === 'paid' ? 'paid' : ($scenario === 'processing' ? 'processing' : 'unpaid'), 'engagement' => 'checkout_open', 'confirmed_at' => $scenario === 'paid' ? gmdate('Y-m-d H:i:s') : null, 'currency' => 'usd', 'amount' => 10000];
+$fixture->exception_code = in_array($scenario, ['unavailable', 'available_again'], true) ? 'vehicle_unavailable' : '';
+function echelon_payments_booking_conflict($p) { return $GLOBALS['scenario'] !== 'available_again'; }
 $_GET = ['echelon_payment' => $fixture->id, 'key' => str_repeat('a', 64)];
 if ($scenario !== 'back') $_GET['checkout'] = '1';
 $_REQUEST = $_GET;
@@ -29,6 +31,8 @@ function get_post_meta($id, $key, $single) { return $key === '_echelon_status' ?
 function get_header() {}
 function get_footer() {}
 function esc_html($value) { return htmlspecialchars($value, ENT_QUOTES); }
+function __($value, $domain) { return $value; }
+function esc_html__($value, $domain) { return esc_html($value); }
 function esc_attr($value) { return esc_html($value); }
 function esc_url($value) { return esc_html($value); }
 function home_url($path) { return 'https://example.test' . $path; }

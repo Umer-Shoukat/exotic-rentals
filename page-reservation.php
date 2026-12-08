@@ -70,7 +70,7 @@ $errors = [
 
 get_header();
 ?>
-<div id="reservation-main" class="reservation" data-reservation-flow data-payment-checkout="<?php echo $payment_checkout ? '1' : '0'; ?>" data-initial-step="1" data-minimum-chauffeur-hours="<?php echo esc_attr($minimum_chauffeur_hours); ?>" data-minimum-self-drive-hours="<?php echo esc_attr($minimum_self_drive_hours); ?>" data-minimum-driver-age="<?php echo esc_attr($minimum_driver_age); ?>" data-maximum-upload-mb="<?php echo esc_attr($maximum_upload_mb); ?>">
+<div id="reservation-main" class="reservation" data-reservation-flow data-payment-checkout="<?php echo $payment_checkout ? '1' : '0'; ?>" data-availability-url="<?php echo $payment_checkout ? esc_url(rest_url('echelon-payments/v1/availability')) : ''; ?>" data-initial-step="1" data-minimum-chauffeur-hours="<?php echo esc_attr($minimum_chauffeur_hours); ?>" data-minimum-self-drive-hours="<?php echo esc_attr($minimum_self_drive_hours); ?>" data-minimum-driver-age="<?php echo esc_attr($minimum_driver_age); ?>" data-maximum-upload-mb="<?php echo esc_attr($maximum_upload_mb); ?>">
     <div class="reservation__shell">
         <?php if ($received) : ?>
             <section class="reservation-success" aria-labelledby="reservation-success-title">
@@ -164,6 +164,7 @@ get_header();
                                 <label><span><?php esc_html_e('Return Location', 'echelon'); ?> *</span><select name="return_location_id" required><?php foreach ($locations as $location) : ?><option value="<?php echo esc_attr($location->ID); ?>" <?php selected($initial_location, $location->post_name); ?>><?php echo esc_html(get_the_title($location)); ?></option><?php endforeach; ?></select></label>
                                 <label data-service-field="self_drive"><span><?php esc_html_e('Estimated Mileage', 'echelon'); ?><?php echo echelon_reservation_field_required('estimated_mileage') ? ' *' : ''; ?></span><select name="estimated_mileage" data-config-required="<?php echo echelon_reservation_field_required('estimated_mileage') ? '1' : '0'; ?>"><option value=""><?php esc_html_e('Select mileage', 'echelon'); ?></option><option value="125"><?php esc_html_e('Up to 125 mi / day (included)', 'echelon'); ?></option><option value="150">150 mi / day</option><option value="250">250 mi / day</option><option value="unlimited"><?php esc_html_e('Request unlimited', 'echelon'); ?></option></select><small><?php esc_html_e('125 miles per rental day are included. Additional mileage is charged at $3–$5 per mile depending on the vehicle.', 'echelon'); ?></small></label>
                             </div>
+                            <?php if ($payment_checkout) : ?><p class="reservation-availability" data-reservation-availability role="status" aria-live="polite" tabindex="-1" hidden></p><?php endif; ?>
                             <fieldset class="reservation-addons">
                                 <legend><?php esc_html_e('Optional Add-Ons', 'echelon'); ?></legend>
                                 <label data-service-field="self_drive"><input type="checkbox" name="drop_off_service" value="1" data-addon-price="150" data-addon-label="<?php esc_attr_e('Drop-Off Service', 'echelon'); ?>"><span><strong><?php esc_html_e('Drop-Off Service', 'echelon'); ?></strong><small><?php esc_html_e('+$150', 'echelon'); ?></small></span></label>
